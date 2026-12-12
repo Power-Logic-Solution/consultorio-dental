@@ -6,6 +6,12 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Consultorio Dental</title>
 <meta name="claude:search" content="Sistema de gestión para un consultorio dental. Se agendan citas por día o semana, se registran pacientes con antecedentes médicos, odontograma, historia clínica, presupuestos y pagos. Diseño limpio en verde azulado con barra lateral. También llamado software odontológico o agenda de dentista.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f766e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Cpath fill='%23fff' d='M20 14c-6 0-9 5-9 11 0 7 3 10 4 16 1 5 2 11 6 11 3 0 3-6 5-11 1-3 2-4 6-4s5 1 6 4c2 5 2 11 5 11 4 0 5-6 6-11 1-6 4-9 4-16 0-6-3-11-9-11-5 0-7 3-12 3s-7-3-12-3z'/%3E%3C/svg%3E">
 <style>
 :root{--p:#0f766e;--pd:#0b5a54;--pl:#e6f4f2;--bg:#f3f6f6;--card:#fff;--ink:#102a28;--mut:#5d6f6d;--rule:#dde6e5;--red:#c2410c;--amb:#b45309;--blu:#2563eb;--side:#0b3b38;--r:12px}
@@ -72,6 +78,19 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f6faf9}
 .tw{overflow-x:auto}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:#eef2f2;white-space:nowrap}
 .pill i{width:8px;height:8px;border-radius:50%;flex:none}
+.pill.ok{background:#e3f4ea;color:#14633a}.pill.ok i{background:#16a34a}
+.pill.part{background:#fff1dc;color:#8a4b00}.pill.part i{background:#d97706}
+.pill.debe{background:#fdecea;color:#9a2b0d}.pill.debe i{background:#dc2626}
+.pill.mute{color:var(--mut)}.pill.mute i{background:#c4cfcd}
+.bar{height:8px;background:#e6eceb;border-radius:99px;overflow:hidden;margin:6px 0 2px}.bar i{display:block;height:100%;background:var(--p);border-radius:99px}
+.opt{display:flex;align-items:center;gap:10px;border:1px solid var(--rule);border-radius:10px;padding:10px 12px;cursor:pointer;font-weight:500;color:var(--ink);font-size:14px}
+.opt:has(input:checked){border-color:var(--p);background:var(--pl)}.opt>input{margin:0;flex:none}.opt .who{flex:1;min-width:0}.opt small{display:block;color:var(--mut)}.opt b{white-space:nowrap}
+.acct{display:grid;gap:6px}.acct-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:2px}
+.deudor{border:1px solid var(--rule);border-radius:12px;padding:12px 14px;display:grid;gap:8px}
+.deudor .top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.deudor .top .who{flex:1 1 180px;min-width:0}.deudor .top .who small{display:block;color:var(--mut)}
+.deudor ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:13.5px}.deudor li{display:flex;gap:8px;justify-content:space-between}.deudor li span{color:var(--mut)}
+.mnav{display:inline-flex;align-items:center;gap:6px}.mnav b{min-width:130px;text-align:center}
+.money-big{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
 .alert{display:inline-flex;gap:6px;align-items:center;background:#fdecea;color:#9a2b0d;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:600}
 .empty{color:var(--mut);text-align:center;padding:26px 10px}
 .list{display:flex;flex-direction:column}
@@ -292,7 +311,21 @@ const FILES={
 const citasDe=pid=>DB.citas.filter(c=>c.pacienteId===pid);
 const proxCita=pid=>{const t=today(),n=hm(new Date().getHours()*60+new Date().getMinutes());return citasDe(pid).filter(c=>!['cancelada','noasistio','atendida'].includes(c.estado)&&(c.fecha>t||(c.fecha===t&&c.hora>=n))).sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora))[0]};
 const ultVisita=pid=>DB.consultas.filter(c=>c.pacienteId===pid).map(c=>c.fecha).sort().pop()||'';
-const saldo=pid=>{const r=DB.tratamientos.filter(t=>t.pacienteId===pid&&t.estado==='realizado').reduce((a,t)=>a+num(t.precio),0);const p=DB.pagos.filter(x=>x.pacienteId===pid).reduce((a,x)=>a+num(x.monto),0);return r-p};
+/* Cuenta del paciente: los tratamientos realizados o en curso se cobran. Cada pago puede ir a un tratamiento;
+   los pagos "a cuenta" (sin tratamiento) se aplican a los tratamientos más antiguos que aún deben. */
+const COBRA=e=>e==='realizado'||e==='encurso';
+function cuenta(pid,sinPago){const T=DB.tratamientos.filter(t=>t.pacienteId===pid&&COBRA(t.estado)).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||'')||String(a.id).localeCompare(String(b.id)));
+  const P=DB.pagos.filter(g=>g.pacienteId===pid&&g.id!==sinPago);const ids=new Set(T.map(t=>t.id));const dir={};let libre=0;
+  for(const g of P){if(g.tratamientoId&&ids.has(g.tratamientoId))dir[g.tratamientoId]=(dir[g.tratamientoId]||0)+num(g.monto);else libre+=num(g.monto)}
+  const items=T.map(t=>{const pr=num(t.precio),d=dir[t.id]||0,pg=Math.min(pr,d);libre+=d-pg;return {t,precio:pr,pagado:pg}});
+  for(const it of items){if(libre<=0.004)break;const x=Math.min(it.precio-it.pagado,libre);if(x>0){it.pagado+=x;libre-=x}}
+  for(const it of items){it.falta=Math.max(0,+(it.precio-it.pagado).toFixed(2));it.est=it.falta<=0.004?'ok':it.pagado>0.004?'part':'debe'}
+  const total=items.reduce((a,i)=>a+i.precio,0),pagos=P.reduce((a,g)=>a+num(g.monto),0);
+  return {items,total,pagos,falta:items.reduce((a,i)=>a+i.falta,0),favor:Math.max(0,+libre.toFixed(2)),pend:items.filter(i=>i.falta>0.004)}}
+const saldo=pid=>{const c=cuenta(pid);return c.falta>0.004?c.falta:-c.favor};
+const pagoPill=it=>it.est==='ok'?'<span class="pill ok"><i></i>Pagado</span>':it.est==='part'?`<span class="pill part"><i></i>Falta ${esc(money(it.falta))}</span>`:`<span class="pill debe"><i></i>Debe ${esc(money(it.falta))}</span>`;
+const pct=(a,b)=>b>0?Math.min(100,Math.round(a/b*100)):100;
+const tratNom=t=>t?t.tratamiento+(t.pieza?' · pieza '+t.pieza:''):'';
 const fillMsg=(c)=>{const p=PAC(c.pacienteId)||{},a=A();return (a.msg||DEF.msg).replace(/\{paciente\}/g,(p.nombres||'').trim()||nombre(p)).replace(/\{consultorio\}/g,a.nombre).replace(/\{fecha\}/g,fmtLong(c.fecha)).replace(/\{hora\}/g,c.hora).replace(/\{dentista\}/g,c.dentista||'').replace(/\{motivo\}/g,c.motivo||'')};
 function waLink(tel,text){let d=digits(tel);if(!d)return '';const pais=digits(A().pais);if(pais&&d.length<=8)d=pais+d;return 'https://wa.me/'+d+'?text='+encodeURIComponent(text)}
 function alertas(p){const a=[];if(p?.alergias)a.push('Alergias: '+p.alergias);for(const c of p?.condiciones||[])a.push(c);return a}
@@ -309,7 +342,7 @@ const busy=()=>!!document.querySelector('dialog[open]')||(document.activeElement
 function refresh(){if(busy()){pending=true;return}render()}
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!busy())render()},50));
 function applyBrand(){const a=A();for(const e of $$('.cfgName'))e.textContent=a.nombre;document.title=a.nombre;
-  if(/^#[0-9a-f]{6}$/i.test(a.color||'')){const r=document.documentElement.style;r.setProperty('--p',a.color);r.setProperty('--pd',shade(a.color,-.25));r.setProperty('--pl',mix(a.color,.88));r.setProperty('--side',shade(a.color,-.6))}}
+  if(/^#[0-9a-f]{6}$/i.test(a.color||'')){const r=document.documentElement.style;r.setProperty('--p',a.color);r.setProperty('--pd',shade(a.color,-.25));r.setProperty('--pl',mix(a.color,.88));r.setProperty('--side',shade(a.color,-.6));const m=document.querySelector('meta[name=theme-color]');if(m)m.content=a.color}}
 function shade(h,f){const n=parseInt(h.slice(1),16),c=[n>>16,(n>>8)&255,n&255].map(v=>Math.round(f<0?v*(1+f):v+(255-v)*f));return '#'+c.map(v=>pad(v.toString(16))).join('')}
 function mix(h,f){return shade(h,f)}
 
@@ -409,21 +442,46 @@ function consultaDialog(c0={}){const a=A(),isNew=!c0.id;const c={id:'h'+uid(),fe
     save:async f=>{const pid=f.elements.pq?await resolvePicker(f):c.pacienteId;if(!pid)return false;
       const o={...c,pacienteId:pid};for(const n of ['fecha','dentista','motivo','diagnostico','tratamiento','piezas','indicaciones','proximo'])o[n]=val(f,n);
       await guard(()=>save('consultas',o));
-      if(isNew){const tn=val(f,'tcat');if(tn||num(val(f,'tprecio')))await guard(()=>save('tratamientos',{id:'t'+uid(),pacienteId:pid,fecha:o.fecha,tratamiento:tn||'Tratamiento',pieza:o.piezas,precio:num(val(f,'tprecio')),estado:'realizado'}));
-        if(num(val(f,'pmonto'))>0)await guard(()=>save('pagos',{id:'g'+uid(),pacienteId:pid,fecha:o.fecha,monto:num(val(f,'pmonto')),metodo:val(f,'pmetodo'),concepto:tn||o.motivo||'Consulta'}));
+      if(isNew){const tn=val(f,'tcat'),tid=(tn||num(val(f,'tprecio')))?'t'+uid():'';if(tid)await guard(()=>save('tratamientos',{id:tid,pacienteId:pid,fecha:o.fecha,tratamiento:tn||'Tratamiento',pieza:o.piezas,precio:num(val(f,'tprecio')),estado:'realizado'}));
+        if(num(val(f,'pmonto'))>0)await guard(()=>save('pagos',{id:'g'+uid(),pacienteId:pid,tratamientoId:tid,fecha:o.fecha,monto:num(val(f,'pmonto')),metodo:val(f,'pmetodo'),concepto:tn||o.motivo||'Consulta'}));
         const ci=o.citaId&&DB.citas.find(x=>x.id===o.citaId);if(ci&&ci.estado!=='atendida')await guard(()=>save('citas',{...ci,estado:'atendida'}))}
       toast(isNew?'Consulta registrada':'Consulta guardada');refresh()}})}
 
 /* ================= pagos y tratamientos ================= */
-function pagoDialog(g0={}){const a=A(),isNew=!g0.id;const g={id:'g'+uid(),fecha:today(),metodo:a.metodos[0],...g0};
-  const body=`${g.pacienteId&&!isNew||g0.pacienteId?`<div><b>${esc(nombre(PAC(g.pacienteId)))}</b> · <span class="mut">Saldo actual: ${esc(money(saldo(g.pacienteId)))}</span></div>`:pickerHTML('')}
-   <div class="g g2"><label>Fecha *<input type="date" name="fecha" required value="${esc(g.fecha)}"></label><label>Monto *<input type="number" name="monto" min="0" step="0.01" inputmode="decimal" required value="${esc(g.monto??'')}"></label>
-   <label>Método<select name="metodo">${[...new Set([...a.metodos,g.metodo])].map(m=>`<option ${m===g.metodo?'selected':''}>${esc(m)}</option>`).join('')}</select></label><label>Concepto<input name="concepto" value="${esc(g.concepto||'')}" placeholder="Ej. Endodoncia pieza 36 – 1.ª cuota"></label></div>`;
-  modal({title:isNew?'Registrar pago':'Pago',body,extra:isNew?'':'<button type="button" class="danger" data-del>Eliminar</button><button type="button" data-rec>Recibo</button>',
-    onOpen:(f,d)=>{if(f.elements.pq)bindPicker(f);$('[data-del]',d)?.addEventListener('click',async()=>{if(!confirm('¿Eliminar este pago?'))return;await guard(()=>del('pagos',g.id),'Pago eliminado');d.close();refresh()});$('[data-rec]',d)?.addEventListener('click',()=>printRecibo(g.id))},
-    save:async f=>{const pid=f.elements.pq?await resolvePicker(f):g.pacienteId;if(!pid)return false;if(!(num(val(f,'monto'))>0)){toast('Escribe un monto mayor a cero');return false}
-      const o={...g,pacienteId:pid,fecha:val(f,'fecha'),monto:num(val(f,'monto')),metodo:val(f,'metodo'),concepto:val(f,'concepto')};
-      await guard(()=>save('pagos',o),isNew?'Pago registrado':'Pago actualizado');refresh();if(isNew&&confirm('¿Imprimir recibo?'))printRecibo(o.id)}})}
+function pagoDialog(g0={}){const a=A(),isNew=!g0.id;const g={id:'g'+uid(),fecha:today(),metodo:a.metodos[0],tratamientoId:'',...g0};const fijo=!!g.pacienteId;
+  const body=`${fijo?`<div><b>${esc(nombre(PAC(g.pacienteId)))}</b></div>`:pickerHTML('')}
+   <fieldset><legend>¿Qué está pagando?</legend><div id="acct"></div></fieldset>
+   <div class="g g2"><label>Monto *<input type="number" name="monto" min="0" step="0.01" inputmode="decimal" required value="${esc(g.monto??'')}"></label><label>Fecha *<input type="date" name="fecha" required value="${esc(g.fecha)}"></label>
+   <label>Método<select name="metodo">${[...new Set([...a.metodos,g.metodo])].map(m=>`<option ${m===g.metodo?'selected':''}>${esc(m)}</option>`).join('')}</select></label><label>Concepto<input name="concepto" value="${esc(g.concepto||'')}" placeholder="Se completa solo al elegir el tratamiento"></label></div>
+   <div id="pAfter" class="small mut"></div>`;
+  modal({title:isNew?'Registrar pago':'Pago',body,saveLabel:isNew?'Registrar pago':'Guardar',extra:isNew?'':'<button type="button" class="danger" data-del>Eliminar</button><button type="button" data-rec>Recibo</button>',
+    onOpen:(f,d)=>{const pidNow=()=>fijo?g.pacienteId:f.elements.pid.value;let auto=isNew,picked=false;
+      const sel=()=>(f.querySelector('input[name=tid]:checked')||{}).value||'';
+      const after=()=>{const pid=pidNow(),box=$('#pAfter',d);if(!pid){box.textContent='';return}const c=cuenta(pid,g.id),m=num(val(f,'monto')),tid=sel();
+        if(!(m>0)){box.textContent='';return}
+        if(tid){const it=c.items.find(i=>i.t.id===tid);if(it){const r=it.falta-m;box.innerHTML=r>0.004?`Después de este pago faltarán <b>${esc(money(r))}</b> de este tratamiento.`:r<-0.004?`Este tratamiento queda <b>pagado</b>; sobran ${esc(money(-r))} que quedan a favor del paciente.`:'Con este pago el tratamiento queda <b>pagado por completo</b>.'}}
+        else{const r=c.falta-m;box.innerHTML=r>0.004?`Después de este pago el paciente deberá <b>${esc(money(r))}</b> en total.`:r<-0.004?`El paciente queda al día y con ${esc(money(-r))} a favor.`:'Con este pago el paciente queda <b>al día</b>.'}};
+      const draw=()=>{const pid=pidNow(),box=$('#acct',d);if(!pid){box.innerHTML='<p class="small mut" style="margin:0">Elige el paciente para ver lo que debe.</p>';after();return}
+        if(isNew&&!g.tratamientoId&&!picked){const c0=cuenta(pid,g.id);if(c0.pend[0])g.tratamientoId=c0.pend[0].t.id}const c=cuenta(pid,g.id),cur=g.tratamientoId;const keep=cur&&!c.pend.some(i=>i.t.id===cur)?c.items.find(i=>i.t.id===cur):null;const L=keep?[...c.pend,keep]:c.pend;
+        box.innerHTML=`<div class="acct-h"><span>Total por pagar:</span><span class="money-big" style="${c.falta>0.004?'color:var(--red)':'color:#14633a'}">${esc(money(c.falta))}</span>${c.favor>0.004?`<span class="pill ok"><i></i>${esc(money(c.favor))} a favor</span>`:''}</div>
+          <div class="acct">${L.map(i=>`<label class="opt"><input type="radio" name="tid" value="${esc(i.t.id)}" ${cur===i.t.id?'checked':''}><span class="who">${esc(tratNom(i.t))}<small>${esc(TEST[i.t.estado])} · pagado ${esc(money(i.pagado))} de ${esc(money(i.precio))}</small></span><b style="color:var(--red)">Falta ${esc(money(i.falta))}</b></label>`).join('')}
+          <label class="opt"><input type="radio" name="tid" value="" ${!cur||!L.some(i=>i.t.id===cur)?'checked':''}><span class="who">Pago a cuenta<small>${c.pend.length?'Se descuenta de lo más antiguo que debe':'Adelanto: queda a favor del paciente'}</small></span>${c.falta>0.004?`<b>${esc(money(c.falta))}</b>`:''}</label></div>
+          ${c.pend.length?'':'<p class="small" style="margin:8px 0 0;color:#14633a">Este paciente no tiene tratamientos pendientes de pago.</p>'}`;
+        if(auto){const it=c.pend.find(i=>i.t.id===cur);const v=it?it.falta:c.falta;f.elements.monto.value=v>0?v.toFixed(2):'';if(!f.elements.concepto.value||isNew)f.elements.concepto.value=it?tratNom(it.t):(c.pend.length?'Pago a cuenta':'')}after()};
+      if(!fijo){bindPicker(f);f.elements.pq.addEventListener('picked',()=>{g.tratamientoId='';picked=false;draw()});f.elements.pq.addEventListener('input',()=>setTimeout(draw,0))}
+      d.addEventListener('change',e=>{if(e.target.name!=='tid')return;picked=true;g.tratamientoId=e.target.value;const pid=pidNow(),c=cuenta(pid,g.id),it=c.items.find(i=>i.t.id===e.target.value);
+        if(auto){f.elements.monto.value=(it?it.falta:c.falta)>0?(it?it.falta:c.falta).toFixed(2):'';f.elements.concepto.value=it?tratNom(it.t):'Pago a cuenta'}after()});
+      f.elements.monto.addEventListener('input',()=>{auto=false;after()});
+      if(isNew&&g.tratamientoId&&!g.concepto){const t=DB.tratamientos.find(x=>x.id===g.tratamientoId);if(t)f.elements.concepto.value=tratNom(t)}
+      draw();
+      $('[data-del]',d)?.addEventListener('click',async()=>{if(!confirm('¿Eliminar este pago?'))return;await guard(()=>del('pagos',g.id),'Pago eliminado');d.close();refresh()});$('[data-rec]',d)?.addEventListener('click',()=>printRecibo(g.id))},
+    save:async f=>{const pid=f.elements.pq?await resolvePicker(f):g.pacienteId;if(!pid)return false;if(!(num(val(f,'monto'))>0)){toast('Escribe un monto mayor a cero');f.elements.monto.focus();return false}
+      const tid=(f.querySelector('input[name=tid]:checked')||{}).value||'';
+      const o={...g,pacienteId:pid,tratamientoId:tid,fecha:val(f,'fecha'),monto:num(val(f,'monto')),metodo:val(f,'metodo'),concepto:val(f,'concepto')||(tid?tratNom(DB.tratamientos.find(t=>t.id===tid)):'Pago a cuenta')};
+      await guard(()=>save('pagos',o));
+      const c=cuenta(pid),it=tid&&c.items.find(i=>i.t.id===tid);
+      toast(it&&it.falta<=0.004?'Pago registrado: tratamiento pagado por completo':c.falta>0.004?`Pago registrado. Falta por pagar: ${money(c.falta)}`:'Pago registrado. El paciente queda al día');
+      refresh();if(isNew&&confirm('¿Imprimir recibo?'))printRecibo(o.id)}})}
 
 /* ================= impresión ================= */
 function printDoc(title,inner){const a=A();const w=window.open('','_blank');if(!w){toast('Permite las ventanas emergentes para imprimir');return}
@@ -432,7 +490,7 @@ function printDoc(title,inner){const a=A();const w=window.open('','_blank');if(!
 function printReceta(id){const c=DB.consultas.find(x=>x.id===id),p=PAC(c?.pacienteId);if(!c)return;
   printDoc('Receta',`<h2>Receta / indicaciones</h2><p><b>Paciente:</b> ${esc(nombre(p))}${p?.ci?' · CI '+esc(p.ci):''}${edad(p?.fnac)!==''?' · '+edad(p.fnac)+' años':''}<br><b>Fecha:</b> ${esc(fmtD(c.fecha))}</p>${c.diagnostico?`<p><b>Diagnóstico:</b> ${esc(c.diagnostico)}</p>`:''}<p style="white-space:pre-wrap;font-size:15px">${esc(c.indicaciones||'')}</p>${c.proximo?`<p><b>Próximo control:</b> ${esc(fmtD(c.proximo))}</p>`:''}<div class="firma">${esc(c.dentista||'Firma')}</div>`)}
 function printRecibo(id){const g=DB.pagos.find(x=>x.id===id),p=PAC(g?.pacienteId);if(!g)return;
-  printDoc('Recibo',`<h2>Recibo de pago</h2><table><tr><th>Recibido de</th><td>${esc(nombre(p))}${p?.ci?' · CI '+esc(p.ci):''}</td></tr><tr><th>Fecha</th><td>${esc(fmtD(g.fecha))}</td></tr><tr><th>Concepto</th><td>${esc(g.concepto||'Servicios odontológicos')}</td></tr><tr><th>Método</th><td>${esc(g.metodo)}</td></tr><tr><th>Monto</th><td class="big">${esc(money(g.monto))}</td></tr><tr><th>Saldo pendiente</th><td>${esc(money(Math.max(0,saldo(g.pacienteId))))}</td></tr></table><div class="firma">Recibí conforme</div>`)}
+  printDoc('Recibo',`<h2>Recibo de pago</h2><table><tr><th>Recibido de</th><td>${esc(nombre(p))}${p?.ci?' · CI '+esc(p.ci):''}</td></tr><tr><th>Fecha</th><td>${esc(fmtD(g.fecha))}</td></tr><tr><th>Concepto</th><td>${esc(g.concepto||'Servicios odontológicos')}</td></tr><tr><th>Método</th><td>${esc(g.metodo)}</td></tr><tr><th>Monto</th><td class="big">${esc(money(g.monto))}</td></tr>${(()=>{const c=cuenta(g.pacienteId),it=g.tratamientoId&&c.items.find(i=>i.t.id===g.tratamientoId);return it?`<tr><th>Tratamiento</th><td>${esc(tratNom(it.t))}: pagado ${esc(money(it.pagado))} de ${esc(money(it.precio))}${it.falta>0.004?' · falta '+esc(money(it.falta)):' · PAGADO'}</td></tr>`:''})()}<tr><th>Saldo total pendiente</th><td>${esc(money(Math.max(0,saldo(g.pacienteId))))}</td></tr></table><div class="firma">Recibí conforme</div>`)}
 function printPresupuesto(pid){const p=PAC(pid);const L=DB.tratamientos.filter(t=>t.pacienteId===pid&&t.estado!=='cancelado');const tot=L.reduce((a,t)=>a+num(t.precio),0);
   printDoc('Presupuesto',`<h2>Plan de tratamiento y presupuesto</h2><p><b>Paciente:</b> ${esc(nombre(p))}${p?.ci?' · CI '+esc(p.ci):''}</p><table><thead><tr><th>Tratamiento</th><th>Pieza</th><th>Estado</th><th class="n">Precio</th></tr></thead><tbody>${L.map(t=>`<tr><td>${esc(t.tratamiento)}</td><td>${esc(t.pieza||'')}</td><td>${esc(TEST[t.estado]||t.estado)}</td><td class="n">${esc(money(t.precio))}</td></tr>`).join('')}</tbody><tfoot><tr><th colspan="3">Total</th><th class="n">${esc(money(tot))}</th></tr></tfoot></table><p class="m">Presupuesto válido por 30 días. Los montos pueden variar según la evolución del tratamiento.</p>`)}
 const TEST={presupuestado:'Presupuestado',encurso:'En curso',realizado:'Realizado',cancelado:'Cancelado'};
@@ -504,14 +562,14 @@ const ODO=[['sano','Sano','#ffffff'],['caries','Caries','#ef4444'],['obturado','
 const ODOM=Object.fromEntries(ODO.map(o=>[o[0],o]));
 V.paciente=id=>{const p=PAC(id);if(!p)return `<div class="card empty">Este paciente no existe o fue eliminado. <a href="#pacientes">Volver a pacientes</a></div>`;
   const al=alertas(p),sl=saldo(p.id),pc=proxCita(p.id);
-  const tabs=[['resumen','Resumen'],['odonto','Odontograma'],['historia','Historia clínica'],['trat','Tratamientos y presupuesto'],['pagos','Pagos'],['archivos','Archivos']];
+  const tabs=[['resumen','Resumen'],['odonto','Odontograma'],['historia','Historia clínica'],['trat','Tratamientos y presupuesto'],['pagos','Pagos y saldo'],['archivos','Archivos']];
   return `<p style="margin:0 0 10px"><a href="#pacientes">← Pacientes</a></p>
    <div class="card"><div class="phead"><div class="avatar">${esc(initials(p))}</div><div style="flex:1;min-width:220px"><h1>${esc(nombre(p))}</h1>
      <div class="mut">${esc([edad(p.fnac)!==''?edad(p.fnac)+' años':'',p.ci&&'CI '+p.ci,p.telefono,p.correo].filter(Boolean).join(' · '))}</div>
      ${al.length?`<div class="row" style="margin-top:8px">${al.map(x=>`<span class="alert">⚠ ${esc(x)}</span>`).join('')}</div>`:''}</div>
      <div class="row"><button data-act="pac-edit" data-id="${esc(p.id)}">Editar datos</button>${p.telefono?`<a class="btn" target="_blank" rel="noopener" href="${esc(waLink(p.telefono,'Hola '+(p.nombres||'')+', le escribimos de '+A().nombre+'.'))}">WhatsApp</a>`:''}
      <button data-act="cita-new" data-pid="${esc(p.id)}">+ Cita</button><button data-act="consulta-new" data-pid="${esc(p.id)}">+ Consulta</button><button class="pri" data-act="pago-new" data-pid="${esc(p.id)}">+ Pago</button></div></div>
-     <div class="row small" style="margin-top:12px;gap:18px"><span>Próxima cita: <b>${pc?esc(fmtD(pc.fecha,{weekday:'short',day:'numeric',month:'short'})+' '+pc.hora):'—'}</b></span><span>Última visita: <b>${esc(fmtD(ultVisita(p.id))||'—')}</b></span><span>Saldo: <b style="${sl>0?'color:var(--red)':''}">${esc(money(sl))}</b></span></div></div>
+     <div class="row small" style="margin-top:12px;gap:18px"><span>Próxima cita: <b>${pc?esc(fmtD(pc.fecha,{weekday:'short',day:'numeric',month:'short'})+' '+pc.hora):'—'}</b></span><span>Última visita: <b>${esc(fmtD(ultVisita(p.id))||'—')}</b></span><span>Por pagar: ${sl>0.004?`<b style="color:var(--red)">${esc(money(sl))}</b> <button class="sm ghost" data-act="ptab" data-t="pagos">ver detalle</button>`:sl<-0.004?`<b style="color:#14633a">al día (${esc(money(-sl))} a favor)</b>`:'<b style="color:#14633a">al día</b>'}</span></div></div>
    <div class="tabs" role="tablist">${tabs.map(t=>`<button role="tab" data-act="ptab" data-t="${t[0]}" aria-selected="${ptab===t[0]}">${t[1]}</button>`).join('')}</div>
    <div id="ptab">${PT[ptab](p)}</div>`};
 const PT={};
@@ -533,20 +591,28 @@ PT.historia=p=>{const L=DB.consultas.filter(c=>c.pacienteId===p.id).sort((a,b)=>
   return `<section class="card"><div class="row" style="margin-bottom:14px"><h2 style="flex:1">Historia clínica</h2><button class="pri" data-act="consulta-new" data-pid="${esc(p.id)}">+ Nueva consulta</button></div>
    ${L.length?L.map(c=>`<article class="hist"><h3>${esc(fmtD(c.fecha,{weekday:'short',day:'numeric',month:'long',year:'numeric'}))}<span class="small mut">${esc(c.dentista||'')}</span><span class="sp"></span><button class="sm" data-act="consulta" data-id="${esc(c.id)}">Ver / editar</button>${c.indicaciones?`<button class="sm" data-act="receta" data-id="${esc(c.id)}">Receta</button>`:''}</h3>
      ${[['Motivo',c.motivo],['Diagnóstico',c.diagnostico],['Tratamiento',c.tratamiento+(c.piezas?` (piezas ${c.piezas})`:'')],['Indicaciones',c.indicaciones],['Próximo control',fmtD(c.proximo)]].filter(x=>String(x[1]||'').trim()).map(x=>`<p><span class="k">${x[0]}</span><br>${esc(x[1]).replace(/\n/g,'<br>')}</p>`).join('')}</article>`).join(''):'<div class="empty">Sin consultas registradas.</div>'}</section>`};
-PT.trat=p=>{const L=DB.tratamientos.filter(t=>t.pacienteId===p.id).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||''));const a=A();
-  const sum=e=>L.filter(t=>t.estado===e).reduce((s,t)=>s+num(t.precio),0);const pag=DB.pagos.filter(g=>g.pacienteId===p.id).reduce((s,g)=>s+num(g.monto),0);
-  return `<div class="kpis"><div class="kpi"><span>Presupuestado</span><b>${esc(money(sum('presupuestado')+sum('encurso')))}</b><small>Pendiente de realizar</small></div><div class="kpi"><span>Realizado</span><b>${esc(money(sum('realizado')))}</b></div><div class="kpi"><span>Pagado</span><b>${esc(money(pag))}</b></div><div class="kpi"><span>Saldo</span><b style="${saldo(p.id)>0?'color:var(--red)':''}">${esc(money(saldo(p.id)))}</b><small>Realizado − pagado</small></div></div>
+PT.trat=p=>{const L=DB.tratamientos.filter(t=>t.pacienteId===p.id).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||''));const a=A();const cu=cuenta(p.id);const M={};for(const i of cu.items)M[i.t.id]=i;
+  const presu=L.filter(t=>t.estado==='presupuestado').reduce((s,t)=>s+num(t.precio),0);
+  return `<div class="kpis"><div class="kpi"><span>Por iniciar</span><b>${esc(money(presu))}</b><small>Presupuestado, aún no se cobra</small></div><div class="kpi"><span>Realizado y en curso</span><b>${esc(money(cu.total))}</b><small>Lo que se cobra</small></div><div class="kpi"><span>Pagado</span><b>${esc(money(cu.total-cu.falta))}</b><small>${pct(cu.total-cu.falta,cu.total)}% del total</small></div><div class="kpi"><span>Falta por pagar</span><b style="color:${cu.falta>0.004?'var(--red)':'#14633a'}">${esc(money(cu.falta))}</b>${cu.favor>0.004?`<small>${esc(money(cu.favor))} a favor</small>`:''}</div></div>
    <section class="card"><div class="row" style="margin-bottom:12px"><h2 style="flex:1">Plan de tratamiento</h2><button data-act="presu" data-id="${esc(p.id)}">Imprimir presupuesto</button></div>
    <form id="tAdd" class="g g4" style="align-items:end;margin-bottom:14px"><label>Tratamiento<input name="t" list="dl-cat3" required placeholder="Del catálogo o escribe"></label><label>Pieza(s)<input name="pz" placeholder="Ej. 36"></label><label>Precio<input name="pr" type="number" min="0" step="0.01" inputmode="decimal"></label>
      <div class="row"><select name="e" style="flex:1">${Object.entries(TEST).filter(x=>x[0]!=='cancelado').map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select><button class="pri" type="submit">Agregar</button></div>
      <datalist id="dl-cat3">${a.catalogo.map(x=>`<option value="${esc(x[0])}">`).join('')}</datalist></form>
-   <div class="tw"><table><thead><tr><th>Fecha</th><th>Tratamiento</th><th>Pieza</th><th>Estado</th><th class="n">Precio</th><th></th></tr></thead><tbody>
-   ${L.map(t=>`<tr><td>${esc(fmtD(t.fecha))}</td><td>${esc(t.tratamiento)}</td><td>${esc(t.pieza||'')}</td><td><select data-tst="${esc(t.id)}" aria-label="Estado" style="min-height:34px;padding:4px 8px">${Object.entries(TEST).map(x=>`<option value="${x[0]}" ${t.estado===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></td><td class="n">${esc(money(t.precio))}</td><td class="n"><button class="sm ghost danger" data-act="trat-del" data-id="${esc(t.id)}" aria-label="Eliminar">✕</button></td></tr>`).join('')}</tbody></table>
+   <p class="small mut" style="margin:0 0 8px">Solo se cobran los tratamientos <b>en curso</b> o <b>realizados</b>. Cambia el estado cuando el paciente acepte o termine el tratamiento.</p>
+   <div class="tw"><table><thead><tr><th>Fecha</th><th>Tratamiento</th><th>Estado</th><th class="n">Precio</th><th class="n">Pagado</th><th>Pago</th><th></th></tr></thead><tbody>
+   ${L.map(t=>{const it=M[t.id];return `<tr><td>${esc(fmtD(t.fecha))}</td><td>${esc(t.tratamiento)}${t.pieza?`<div class="small mut">Pieza ${esc(t.pieza)}</div>`:''}</td><td><select data-tst="${esc(t.id)}" aria-label="Estado" style="min-height:34px;padding:4px 8px">${Object.entries(TEST).map(x=>`<option value="${x[0]}" ${t.estado===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></td><td class="n">${esc(money(t.precio))}</td>
+     <td class="n">${it?esc(money(it.pagado)):'<span class="mut">—</span>'}</td><td>${it?pagoPill(it):`<span class="pill mute"><i></i>${t.estado==='cancelado'?'Cancelado':'Sin iniciar'}</span>`}</td>
+     <td class="n" style="white-space:nowrap">${it&&it.falta>0.004?`<button class="sm pri" data-act="cobrar" data-pid="${esc(p.id)}" data-tid="${esc(t.id)}">Cobrar</button> `:''}<button class="sm ghost danger" data-act="trat-del" data-id="${esc(t.id)}" aria-label="Eliminar">✕</button></td></tr>`}).join('')}</tbody></table>
    ${L.length?'':'<div class="empty">Sin tratamientos. Agrega el plan para armar el presupuesto.</div>'}</div></section>`};
-PT.pagos=p=>{const L=DB.pagos.filter(g=>g.pacienteId===p.id).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||''));
-  return `<section class="card"><div class="row" style="margin-bottom:12px"><h2 style="flex:1">Pagos</h2><button class="pri" data-act="pago-new" data-pid="${esc(p.id)}">+ Registrar pago</button></div>
-   <div class="tw"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Método</th><th class="n">Monto</th><th></th></tr></thead><tbody>${L.map(g=>`<tr class="click" data-act="pago" data-id="${esc(g.id)}"><td>${esc(fmtD(g.fecha))}</td><td>${esc(g.concepto||'')}</td><td>${esc(g.metodo||'')}</td><td class="n">${esc(money(g.monto))}</td><td class="n"><button class="sm" data-act="recibo" data-id="${esc(g.id)}">Recibo</button></td></tr>`).join('')}</tbody></table>
-   ${L.length?'':'<div class="empty">Sin pagos registrados.</div>'}</div></section>`};
+PT.pagos=p=>{const L=DB.pagos.filter(g=>g.pacienteId===p.id).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||''));const cu=cuenta(p.id);const pag=cu.total-cu.falta;
+  return `<div class="two"><section class="card"><h2>Cuenta del paciente</h2>
+     ${cu.items.length?`<div class="acct-h"><span>Falta por pagar:</span><span class="money-big" style="color:${cu.falta>0.004?'var(--red)':'#14633a'}">${esc(money(cu.falta))}</span>${cu.favor>0.004?`<span class="pill ok"><i></i>${esc(money(cu.favor))} a favor</span>`:''}</div>
+     <div class="bar" role="img" aria-label="Pagado ${pct(pag,cu.total)}%"><i style="width:${pct(pag,cu.total)}%"></i></div><p class="small mut" style="margin:0 0 12px">Pagado ${esc(money(pag))} de ${esc(money(cu.total))} (${pct(pag,cu.total)}%)</p>
+     <div class="list">${cu.items.slice().reverse().map(i=>`<div class="li"><div class="who"><b>${esc(tratNom(i.t))}</b><small>${esc(TEST[i.t.estado])} · ${esc(money(i.pagado))} de ${esc(money(i.precio))}</small></div>${pagoPill(i)}${i.falta>0.004?`<button class="sm pri" data-act="cobrar" data-pid="${esc(p.id)}" data-tid="${esc(i.t.id)}">Cobrar</button>`:''}</div>`).join('')}</div>`
+     :`<div class="empty">No hay tratamientos en curso ni realizados.${cu.favor>0.004?` El paciente tiene ${esc(money(cu.favor))} a favor.`:''}<br><button class="sm" data-act="ptab" data-t="trat" style="margin-top:8px">Ir a Tratamientos</button></div>`}
+     <div class="row" style="margin-top:14px">${cu.falta>0.004?`<button class="pri" data-act="cobrar" data-pid="${esc(p.id)}">Cobrar ${esc(money(cu.falta))}</button>`:''}<button data-act="pago-new" data-pid="${esc(p.id)}">+ Otro pago</button>${cu.falta>0.004&&p.telefono?`<a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(p.telefono,msgSaldo(p,cu)))}">Recordar por WhatsApp</a>`:''}</div></section>
+   <section class="card"><h2>Pagos recibidos</h2>${L.length?`<div class="list">${L.map(g=>{const t=g.tratamientoId&&DB.tratamientos.find(x=>x.id===g.tratamientoId);return `<div class="li"><div class="who"><b>${esc(money(g.monto))} · ${esc(g.metodo||'')}</b><small>${esc(fmtD(g.fecha))} · ${esc(t?tratNom(t):(g.concepto||'Pago a cuenta'))}</small></div><button class="sm" data-act="pago" data-id="${esc(g.id)}">Ver</button><button class="sm" data-act="recibo" data-id="${esc(g.id)}">Recibo</button></div>`}).join('')}</div>`:'<div class="empty">Sin pagos registrados.</div>'}</section></div>`};
+function msgSaldo(p,cu){return `Hola ${(p.nombres||'').trim()||nombre(p)}, le escribimos de ${A().nombre}. Le recordamos que tiene un saldo pendiente de ${money(cu.falta)}`+(cu.pend.length?` por: ${cu.pend.map(i=>tratNom(i.t)+' ('+money(i.falta)+')').join(', ')}`:'')+'. ¡Gracias!'}
 PT.archivos=p=>{const L=(p.archivos||[]).slice().reverse();
   return `<section class="card"><div class="row" style="margin-bottom:12px"><h2 style="flex:1">Archivos</h2><label class="btn pri" style="color:#fff">+ Subir radiografía / foto / PDF<input type="file" id="fUp" accept="image/*,application/pdf" multiple hidden></label></div>
    <p class="small mut" style="margin:0 0 10px">Los archivos son privados: se abren con un enlace temporal solo para usuarios con sesión.</p>
@@ -562,16 +628,30 @@ V.paciente.after=id=>{const p=PAC(id);if(!p)return;
     await guard(()=>save('pacientes',P0),'Archivos guardados');render()}};
 
 /* ================= vista: pagos ================= */
-let pmes=today().slice(0,7);
-V.pagos=()=>{const a=A();const L=DB.pagos.filter(g=>(g.fecha||'').startsWith(pmes)).sort((x,y)=>(y.fecha||'').localeCompare(x.fecha||''));const tot=L.reduce((s,g)=>s+num(g.monto),0);
+let pmes=today().slice(0,7),pview='cobrar',pbus='';
+const mesNom=m=>{const t=new Date(m+'-15T12:00').toLocaleDateString('es',{month:'long',year:'numeric'});return t.charAt(0).toUpperCase()+t.slice(1)};
+const addM=(m,n)=>{const d=new Date(m+'-15T12:00');d.setMonth(d.getMonth()+n);return d.toISOString().slice(0,7)};
+V.pagos=()=>{const L=DB.pagos.filter(g=>(g.fecha||'').startsWith(pmes)).sort((x,y)=>(y.fecha||'').localeCompare(x.fecha||''));const tot=L.reduce((s,g)=>s+num(g.monto),0);
   const byM={};for(const g of L)byM[g.metodo||'Otro']=(byM[g.metodo||'Otro']||0)+num(g.monto);
-  const deud=DB.pacientes.map(p=>({p,s:saldo(p.id)})).filter(x=>x.s>0.004).sort((x,y)=>y.s-x.s);
-  return `<div class="head"><div><h1>Pagos</h1><p>Ingresos del consultorio y saldos por cobrar</p></div><span class="sp"></span><button class="pri" data-act="pago-new">+ Registrar pago</button></div>
-   <div class="kpis"><div class="kpi"><span>Total del mes</span><b>${esc(money(tot))}</b><small>${L.length} pagos</small></div>${Object.entries(byM).slice(0,3).map(([m,v])=>`<div class="kpi"><span>${esc(m)}</span><b>${esc(money(v))}</b></div>`).join('')}</div>
-   <div class="two"><section class="card"><div class="row" style="margin-bottom:12px"><h2 style="flex:1">Pagos del mes</h2><input type="month" id="pmes" value="${pmes}" style="width:auto" aria-label="Mes"><button data-act="csv">Descargar Excel (CSV)</button></div>
-   <div class="tw"><table><thead><tr><th>Fecha</th><th>Paciente</th><th>Concepto</th><th>Método</th><th class="n">Monto</th></tr></thead><tbody>${L.map(g=>`<tr class="click" data-act="pago" data-id="${esc(g.id)}"><td>${esc(fmtD(g.fecha,{day:'numeric',month:'short'}))}</td><td>${esc(nombre(PAC(g.pacienteId)))}</td><td>${esc(g.concepto||'')}</td><td>${esc(g.metodo||'')}</td><td class="n">${esc(money(g.monto))}</td></tr>`).join('')}</tbody></table>${L.length?'':'<div class="empty">Sin pagos en este mes.</div>'}</div></section>
-   <section class="card"><h2>Saldos por cobrar</h2>${deud.length?`<div class="list">${deud.map(x=>`<div class="li"><div class="who"><b><a href="#paciente/${esc(x.p.id)}">${esc(nombre(x.p))}</a></b><small>${esc(x.p.telefono||'')}</small></div><b style="color:var(--red)">${esc(money(x.s))}</b></div>`).join('')}</div>`:'<div class="empty">Nadie tiene saldo pendiente. 🎉</div>'}</section></div>`};
-V.pagos.after=()=>{$('#pmes').onchange=e=>{if(e.target.value){pmes=e.target.value;render()}}};
+  const deud=DB.pacientes.map(p=>({p,c:cuenta(p.id)})).filter(x=>x.c.falta>0.004).sort((x,y)=>y.c.falta-x.c.falta);const cxc=deud.reduce((s,x)=>s+x.c.falta,0);
+  const q=pbus.toLowerCase();const D=deud.filter(x=>!q||(nombre(x.p)+' '+(x.p.telefono||'')+' '+(x.p.ci||'')).toLowerCase().includes(q));
+  const ult=pid=>DB.pagos.filter(g=>g.pacienteId===pid).map(g=>g.fecha).sort().pop();
+  const cobrar=`<section class="card"><div class="row" style="margin-bottom:12px"><h2 style="flex:1">Pacientes que deben</h2><input type="search" id="pbus" class="search" placeholder="Buscar paciente" value="${esc(pbus)}" aria-label="Buscar paciente" style="max-width:260px"></div>
+    ${D.length?`<div class="cards" style="gap:10px">${D.map(({p,c})=>`<div class="deudor"><div class="top"><div class="who"><b><a href="#paciente/${esc(p.id)}">${esc(nombre(p))}</a></b><small>${esc([p.telefono,ult(p.id)?'último pago '+fmtD(ult(p.id),{day:'numeric',month:'short'}):'sin pagos aún'].filter(Boolean).join(' · '))}</small></div>
+        <span class="money-big" style="color:var(--red)">${esc(money(c.falta))}</span></div>
+        <ul>${c.pend.map(i=>`<li><span>${esc(tratNom(i.t))}${i.pagado>0.004?` · pagó ${esc(money(i.pagado))} de ${esc(money(i.precio))}`:''}</span><b>${esc(money(i.falta))}</b></li>`).join('')}</ul>
+        <div class="row"><button class="sm pri" data-act="cobrar" data-pid="${esc(p.id)}">Cobrar</button>${p.telefono?`<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(waLink(p.telefono,msgSaldo(p,c)))}">Recordar por WhatsApp</a>`:''}<button class="sm" data-act="pac-pagos" data-id="${esc(p.id)}">Ver cuenta</button></div></div>`).join('')}</div>`
+      :`<div class="empty">${deud.length?'Ningún paciente coincide con la búsqueda.':'Nadie debe nada. Todos los tratamientos están pagados. 🎉'}</div>`}</section>`;
+  const recibidos=`<section class="card"><div class="row" style="margin-bottom:12px"><div class="mnav"><button class="sm" data-act="pm" data-d="-1" aria-label="Mes anterior">‹</button><b>${esc(mesNom(pmes))}</b><button class="sm" data-act="pm" data-d="1" aria-label="Mes siguiente">›</button></div><span class="sp"></span><input type="month" id="pmes" value="${pmes}" style="width:auto" aria-label="Elegir mes"><button data-act="csv">Descargar Excel (CSV)</button></div>
+    ${Object.keys(byM).length?`<p class="small mut" style="margin:0 0 10px">${Object.entries(byM).map(([m,v])=>`${esc(m)}: <b>${esc(money(v))}</b>`).join(' · ')}</p>`:''}
+    <div class="tw"><table><thead><tr><th>Fecha</th><th>Paciente</th><th>Por</th><th>Método</th><th class="n">Monto</th><th></th></tr></thead><tbody>${L.map(g=>{const t=g.tratamientoId&&DB.tratamientos.find(x=>x.id===g.tratamientoId);return `<tr class="click" data-act="pago" data-id="${esc(g.id)}"><td>${esc(fmtD(g.fecha,{day:'numeric',month:'short'}))}</td><td>${esc(nombre(PAC(g.pacienteId)))}</td><td>${esc(t?tratNom(t):(g.concepto||'Pago a cuenta'))}</td><td>${esc(g.metodo||'')}</td><td class="n">${esc(money(g.monto))}</td><td class="n"><button class="sm" data-act="recibo" data-id="${esc(g.id)}">Recibo</button></td></tr>`}).join('')}</tbody>${L.length?`<tfoot><tr><th colspan="4">Total del mes</th><th class="n">${esc(money(tot))}</th><th></th></tr></tfoot>`:''}</table>${L.length?'':'<div class="empty">Sin pagos en este mes.</div>'}</div></section>`;
+  return `<div class="head"><div><h1>Pagos</h1><p>Lo que falta cobrar y lo que ya se cobró</p></div><span class="sp"></span><button class="pri" data-act="pago-new">+ Registrar pago</button></div>
+   <div class="kpis"><div class="kpi"><span>Falta cobrar</span><b style="color:${cxc>0.004?'var(--red)':'#14633a'}">${esc(money(cxc))}</b><small>${deud.length} paciente${deud.length===1?'':'s'} con saldo</small></div><div class="kpi"><span>Cobrado en ${esc(mesNom(pmes).split(' ')[0].toLowerCase())}</span><b>${esc(money(tot))}</b><small>${L.length} pago${L.length===1?'':'s'}</small></div>
+     <div class="kpi"><span>Tratamientos por cobrar</span><b>${deud.reduce((s,x)=>s+x.c.pend.length,0)}</b><small>en curso o realizados</small></div><div class="kpi"><span>Cobrado hoy</span><b>${esc(money(DB.pagos.filter(g=>g.fecha===today()).reduce((s,g)=>s+num(g.monto),0)))}</b></div></div>
+   <div class="seg" role="tablist" style="margin-bottom:14px"><button role="tab" data-act="pview" data-v="cobrar" aria-pressed="${pview==='cobrar'}" aria-selected="${pview==='cobrar'}">Por cobrar (${deud.length})</button><button role="tab" data-act="pview" data-v="recibidos" aria-pressed="${pview==='recibidos'}" aria-selected="${pview==='recibidos'}">Pagos recibidos</button></div>
+   ${pview==='cobrar'?cobrar:recibidos}`};
+V.pagos.after=()=>{const m=$('#pmes');if(m)m.onchange=e=>{if(e.target.value){pmes=e.target.value;render()}};
+  const b=$('#pbus');if(b)b.oninput=()=>{pbus=b.value;const pos=b.selectionStart;render();const n=$('#pbus');if(n){n.focus();n.setSelectionRange(pos,pos)}}};
 function csv(){const L=DB.pagos.filter(g=>(g.fecha||'').startsWith(pmes)).sort((x,y)=>(x.fecha||'').localeCompare(y.fecha||''));const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const rows=[['Fecha','Paciente','CI','Concepto','Método','Monto'],...L.map(g=>{const p=PAC(g.pacienteId);return [g.fecha,nombre(p),p?.ci||'',g.concepto||'',g.metodo||'',num(g.monto).toFixed(2).replace('.',',')]})];
   download(`pagos-${pmes}.csv`,'﻿'+rows.map(r=>r.map(q).join(';')).join('\r\n'),'text/csv')}
@@ -591,8 +671,9 @@ V.ajustes=()=>{const a=A();const DIAS=[[1,'Lun'],[2,'Mar'],[3,'Mié'],[4,'Jue'],
      <label style="margin-top:10px">Métodos de pago (separados por coma)<input name="metodos" value="${esc(a.metodos.join(', '))}"></label></section>
    <div class="row"><button class="pri" type="submit">Guardar ajustes</button></div></form>
    <section class="card" style="margin-top:16px"><h2>Respaldo</h2><p class="mut" style="margin:0 0 10px">Descarga una copia de toda la información (sin los archivos adjuntos) o restáurala.</p><div class="row"><button data-act="backup">Descargar respaldo</button><label class="btn">Restaurar respaldo<input type="file" id="restore" accept="application/json" hidden></label>${sb?'':'<button data-act="demo">Cargar datos de ejemplo</button>'}</div>
-   ${sb?'<p class="small mut" style="margin:12px 0 0">Los usuarios que pueden entrar se administran en Supabase → Authentication → Users.</p>':''}</section>`};
-V.ajustes.after=()=>{const f=$('#aj');f.onsubmit=async e=>{e.preventDefault();const g=n=>f.elements[n].value.trim();
+   ${sb?'<p class="small mut" style="margin:12px 0 0">Los usuarios que pueden entrar se administran en Supabase → Authentication → Users.</p>':''}</section>
+   <section class="card" style="margin-top:16px"><h2>App en el celular</h2><div id="appInst"></div></section>`};
+V.ajustes.after=()=>{instUI();const f=$('#aj');f.onsubmit=async e=>{e.preventDefault();const g=n=>f.elements[n].value.trim();
     const cat=g('catalogo').split('\n').map(l=>l.split('|')).filter(x=>x[0].trim()).map(x=>[x[0].trim(),num(x[1])]);
     const o={...A(),nombre:g('nombre')||DEF.nombre,color:g('color'),direccion:g('direccion'),telefono:g('telefono'),correo:g('correo'),moneda:g('moneda')||'Bs',inicio:g('inicio')||'08:00',fin:g('fin')||'19:00',dur:Math.max(5,num(g('dur'))||30),
       dias:$$('[name=dia]:checked',f).map(x=>+x.value),dentistas:g('dentistas').split('\n').map(s=>s.trim()).filter(Boolean),pais:digits(g('pais')),msg:g('msg')||DEF.msg,catalogo:cat,metodos:g('metodos').split(',').map(s=>s.trim()).filter(Boolean)};
@@ -623,10 +704,14 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
     case 'pac-new':pacDialog();break;
     case 'pac-edit':pacDialog(PAC(id));break;
     case 'pac-open':go('paciente/'+id);break;
+    case 'pac-pagos':ptab='pagos';go('paciente/'+id);break;
     case 'consulta-new':consultaDialog({pacienteId:b.dataset.pid||''});break;
     case 'consulta':consultaDialog(DB.consultas.find(c=>c.id===id));break;
     case 'receta':printReceta(id);break;
     case 'pago-new':pagoDialog({pacienteId:b.dataset.pid||undefined});break;
+    case 'cobrar':pagoDialog({pacienteId:b.dataset.pid,tratamientoId:b.dataset.tid||''});break;
+    case 'pview':pview=b.dataset.v;render();break;
+    case 'pm':pmes=addM(pmes,+b.dataset.d);render();break;
     case 'pago':if(e.target.closest('[data-act=recibo]'))return;pagoDialog(DB.pagos.find(g=>g.id===id));break;
     case 'recibo':e.stopPropagation();printRecibo(id);break;
     case 'presu':printPresupuesto(id);break;
@@ -642,6 +727,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
     case 'ag-mode':agMode=b.dataset.m;render();break;
     case 'csv':csv();break;
     case 'backup':backup();break;
+    case 'instalar':if(instEvt){instEvt.prompt();instEvt.userChoice.finally(()=>{instEvt=null;instUI()})}break;
     case 'demo':demo();break;
   }});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr.click[data-act]'))e.target.click()});
@@ -669,6 +755,17 @@ async function start(user){me=user;$('#login').hidden=true;$('#app').hidden=fals
   if(sb){const t={};live=sb.channel('dental');for(const c of COLS)live.on('postgres_changes',{event:'*',schema:'public',table:c},()=>{clearTimeout(t[c]);t[c]=setTimeout(async()=>{try{await loadCol(c);if(c==='ajustes')applyBrand();refresh()}catch{}},250)});live.subscribe()}}
 function stop(){me=null;started=false;if(live){sb.removeChannel(live);live=null}for(const c of COLS)DB[c]=[];showLogin('entrar')}
 addEventListener('focus',()=>{if(started&&sb&&!busy())loadAll().then(()=>refresh()).catch(()=>{})});
+
+let instEvt=null;
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function instUI(){const el=$('#appInst');if(!el)return;
+  el.innerHTML=standalone()?'<p class="mut" style="margin:0">El sistema ya está instalado como app en este dispositivo.</p>'
+   :instEvt?'<p class="mut" style="margin:0 0 10px">Instala el sistema como app: queda con su ícono en la pantalla de inicio y se abre a pantalla completa.</p><button class="pri" data-act="instalar">Instalar app</button>'
+   :/iphone|ipad|ipod/i.test(navigator.userAgent)?'<p class="mut" style="margin:0">En iPhone o iPad: abre esta página en <b>Safari</b>, toca <b>Compartir</b> y luego <b>Agregar a inicio</b>.</p>'
+   :'<p class="mut" style="margin:0">En Android: abre esta página en <b>Chrome</b>, toca el menú <b>⋮</b> y luego <b>Instalar app</b> (o <b>Agregar a pantalla principal</b>). En computadora: el ícono de instalar en la barra de direcciones de Chrome o Edge.</p>'}
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;instUI()});
+addEventListener('appinstalled',()=>{instEvt=null;instUI();toast('App instalada')});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 setTimeout(async()=>{applyBrand();
   if(CFG.supabaseUrl&&CFG.supabaseKey){try{if(!window.supabase)await loadScript('vendor/supabase.js');sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey);

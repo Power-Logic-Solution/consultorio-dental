@@ -61,6 +61,14 @@ create policy "archivos usuarios" on storage.objects for all to authenticated
 3. **Settings → Pages**: *Deploy from a branch*, rama `main`, carpeta `/ (root)`.
 4. Entra con un usuario, ve a **Ajustes** y configura horario, dentistas, precios y el mensaje de WhatsApp.
 
+### 3. App en el celular
+El sistema se instala como app (ícono propio y pantalla completa), sin pasar por Play Store.
+1. En `manifest.json` cambia `name` y `short_name` por el nombre del consultorio (y `theme_color` si usa otro color).
+2. En Android: abrir la dirección en Chrome → menú ⋮ → **Instalar app**. También desde **Ajustes → App en el celular → Instalar app**.
+3. En iPhone: abrir en Safari → **Compartir** → **Agregar a inicio**.
+
+`sw.js` solo guarda en caché los archivos del sitio, nunca los datos de pacientes.
+
 ## Seguridad y privacidad
 - Los datos solo los pueden leer o modificar usuarios con sesión (políticas RLS en la base de datos).
 - Los archivos están en un depósito privado y se abren con enlaces que vencen en 5 minutos.

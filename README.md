@@ -4,6 +4,7 @@ Sistema web para manejar un consultorio odontológico. Hecho por **Power Logic S
 
 - **Agenda** por día y semana, con varios dentistas, estados de cita (programada, confirmada, atendida, no asistió, cancelada) y aviso de citas que se cruzan.
 - **Recordatorios por WhatsApp** con un clic (mensaje listo, configurable) y por correo.
+- **Doctores**: ficha de cada doctor (especialidad, matrícula, contacto, color en la agenda, días y horario de atención, comisión), con sus citas, pacientes atendidos y producción del mes. Avisa si se agenda una cita fuera de su horario.
 - **Pacientes**: datos personales, contacto, contacto de emergencia, antecedentes médicos y alertas (alergias, diabetes, embarazo…).
 - **Odontograma** (dentición permanente y temporal).
 - **Historia clínica**: consultas con diagnóstico, tratamiento, piezas, indicaciones / receta imprimible y próximo control.

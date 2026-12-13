@@ -9,6 +9,7 @@ Sistema web para manejar un consultorio odontológico. Hecho por **Power Logic S
 - **Odontograma** (dentición permanente y temporal).
 - **Historia clínica**: consultas con diagnóstico, tratamiento, piezas, indicaciones / receta imprimible y próximo control.
 - **Plan de tratamiento y presupuesto** imprimible, con catálogo de precios.
+- **Planes de cuotas**: un tratamiento se divide en cuotas (con cuota inicial opcional, mensual, quincenal o semanal). Cada pago completa las cuotas en orden y se ven las pagadas, la próxima y las vencidas.
 - **Pagos**: recibos imprimibles, saldo por paciente, ingresos del mes por método y exportación a Excel (CSV).
 - **Inicio**: citas de hoy, recordatorios de mañana, controles pendientes, cumpleaños, ingresos y cuentas por cobrar.
 - **Archivos privados** por paciente (radiografías, fotos, PDF).

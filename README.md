@@ -32,7 +32,7 @@ consultorio nunca se mezclan con los de otro.
 do $$
 declare t text;
 begin
-  foreach t in array array['pacientes','citas','consultas','tratamientos','pagos','ajustes'] loop
+  foreach t in array array['pacientes','citas','consultas','tratamientos','pagos','ajustes','papelera'] loop
     execute format('create table if not exists %I (id text primary key, data jsonb not null, updated_at timestamptz default now())', t);
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists "solo usuarios" on %I', t);
@@ -70,6 +70,11 @@ El sistema se instala como app (ícono propio y pantalla completa), sin pasar po
 3. En iPhone: abrir en Safari → **Compartir** → **Agregar a inicio**.
 
 `sw.js` solo guarda en caché los archivos del sitio, nunca los datos de pacientes.
+
+## Papelera y respaldos
+- **Papelera:** lo que se elimina (pacientes, citas, consultas, tratamientos, pagos) queda 30 días en **Ajustes → Papelera** y se restaura con un clic. La tabla `papelera` ya está en el SQL de instalación.
+  En una instalación anterior, vuelve a ejecutar el SQL de instalación: no borra nada y crea la tabla que falta.
+- **Respaldo automático diario:** se configura en el repositorio privado `respaldos-consultorios` (ver su README). Usa un usuario de base de datos que solo puede leer.
 
 ## Seguridad y privacidad
 - Los datos solo los pueden leer o modificar usuarios con sesión (políticas RLS en la base de datos).

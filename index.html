@@ -282,7 +282,8 @@ const initials=p=>((p?.nombres||'?')[0]+((p?.apellidos||'')[0]||'')).toUpperCase
 /* ================= datos ================= */
 const COLS=['pacientes','citas','consultas','tratamientos','pagos','ajustes'];
 const LSK='dental-v1-';
-const DB={pacientes:[],citas:[],consultas:[],tratamientos:[],pagos:[],ajustes:[]};
+const DB={pacientes:[],citas:[],consultas:[],tratamientos:[],pagos:[],ajustes:[],papelera:[]};
+const TRASH_DIAS=30;let trashOK=true;
 let sb=null,me=null,live=null;
 const DEF={id:'general',nombre:CFG.nombre||'Consultorio Dental',direccion:'',telefono:'',correo:'',color:CFG.color||'#0f766e',
   dentistas:['Dr(a). Principal'],inicio:'08:00',fin:'19:00',dias:[1,2,3,4,5,6],dur:30,pais:'591',moneda:'Bs',
@@ -308,13 +309,27 @@ async function loadCol(c){
   if(sb){const{data,error}=await sb.from(c).select('data');if(error)throw error;DB[c]=data.map(r=>r.data).filter(Boolean)}
   else{try{DB[c]=JSON.parse(localStorage.getItem(LSK+c)||'[]')}catch{DB[c]=[]}}
 }
-const loadAll=()=>Promise.all(COLS.map(loadCol));
+const loadAll=()=>Promise.all([...COLS.map(loadCol),loadCol('papelera').then(()=>{trashOK=true},()=>{trashOK=false;DB.papelera=[]})]);
 async function save(c,o){o.upd=Date.now();if(me?.email)o.por=me.email;
   if(sb){const{error}=await sb.from(c).upsert({id:o.id,data:o,updated_at:new Date().toISOString()});if(error)throw error}
   const L=DB[c],i=L.findIndex(x=>x.id===o.id);if(i<0)L.push(o);else L[i]=o;
   if(!sb)localStorage.setItem(LSK+c,JSON.stringify(L));return o}
-async function del(c,id){if(sb){const{error}=await sb.from(c).delete().eq('id',id);if(error)throw error}
+/* papelera: lo eliminado se guarda 30 días y se puede restaurar */
+async function rawDel(c,id){if(sb){const{error}=await sb.from(c).delete().eq('id',id);if(error)throw error}
   DB[c]=DB[c].filter(x=>x.id!==id);if(!sb)localStorage.setItem(LSK+c,JSON.stringify(DB[c]))}
+async function del(c,id){const o=DB[c].find(x=>x.id===id);
+  if(o&&trashOK)await save('papelera',{id:'t'+uid(),col:c,obj:o,borrado:Date.now(),quien:me?.email||''});
+  return rawDel(c,id)}
+const TRASH_T={pacientes:'Paciente',citas:'Cita',consultas:'Consulta',tratamientos:'Tratamiento',pagos:'Pago'};
+function trashDesc(t){const o=t.obj||{},p=o.pacienteId?nombre(PAC(o.pacienteId)):'';
+  switch(t.col){case 'pacientes':return nombre(o);
+    case 'citas':return `${fmtD(o.fecha)} ${o.hora||''} · ${p}`;
+    case 'consultas':return `${fmtD(o.fecha)} · ${p}${o.motivo?' · '+o.motivo:''}`;
+    case 'pagos':return `${money(o.monto)} · ${fmtD(o.fecha)} · ${p}`;
+    case 'tratamientos':return `${o.tratamiento||'Tratamiento'} · ${p}`;default:return o.id||''}}
+async function trashRestore(id){const t=DB.papelera.find(x=>x.id===id);if(!t)return;
+  await save(t.col,t.obj);await rawDel('papelera',id)}
+async function trashPurge(){const lim=Date.now()-TRASH_DIAS*864e5;for(const t of DB.papelera.filter(x=>(x.borrado||0)<lim)){try{await rawDel('papelera',t.id)}catch{}}}
 async function guard(fn,ok){try{const r=await fn();if(ok)toast(ok);return r}catch(e){console.error(e);toast('No se pudo guardar: '+(e?.message||e));throw e}}
 
 /* archivos: Supabase Storage privado o IndexedDB en modo demo */
@@ -452,7 +467,7 @@ function pacDialog(p0){const isNew=!p0;const p={id:'p'+uid(),creado:today(),cond
      <div class="g g2"><label>Medicamentos actuales<textarea name="medicamentos" rows="2">${esc(p.medicamentos||'')}</textarea></label><label>Otras observaciones médicas<textarea name="obsMed" rows="2">${esc(p.obsMed||'')}</textarea></label></div></fieldset>`;
   modal({title:isNew?'Nuevo paciente':'Editar paciente',wide:true,body,extra:isNew?'':'<button type="button" class="danger" data-del>Eliminar paciente</button>',
     onOpen:(f,d)=>{$('[data-del]',d)?.addEventListener('click',async()=>{const n=citasDe(p.id).length+DB.consultas.filter(x=>x.pacienteId===p.id).length;
-      if(!confirm(`¿Eliminar a ${nombre(p)}?`+(n?`\nTiene ${n} cita(s)/consulta(s) registradas que quedarán sin paciente.`:'')+'\nEsta acción no se puede deshacer.'))return;await guard(()=>del('pacientes',p.id),'Paciente eliminado');d.close();go('pacientes')})},
+      if(!confirm(`¿Eliminar a ${nombre(p)}?`+(n?`\nTiene ${n} cita(s)/consulta(s) registradas que quedarán sin paciente.`:'')+'\nPodrás recuperarlo desde Ajustes → Papelera durante 30 días.'))return;await guard(()=>del('pacientes',p.id),'Paciente eliminado');d.close();go('pacientes')})},
     save:async f=>{const o={...p};for(const n of ['nombres','apellidos','ci','fnac','sexo','ocupacion','telefono','correo','direccion','emergencia','telEmergencia','seguro','referido','alergias','medicamentos','obsMed'])o[n]=val(f,n);
       o.condiciones=$$('[name=cond]:checked',f).map(x=>x.value);
       const dup=DB.pacientes.find(x=>x.id!==o.id&&o.ci&&x.ci===o.ci);if(dup&&!confirm(`Ya existe ${nombre(dup)} con el CI ${o.ci}. ¿Guardar de todas formas?`))return false;
@@ -824,6 +839,8 @@ V.ajustes=()=>{const a=A();const DIAS=[[1,'Lun'],[2,'Mar'],[3,'Mié'],[4,'Jue'],
    <div class="row"><button class="pri" type="submit">Guardar ajustes</button></div></form>
    <section class="card" style="margin-top:16px"><h2>Respaldo</h2><p class="mut" style="margin:0 0 10px">Descarga una copia de toda la información (sin los archivos adjuntos) o restáurala.</p><div class="row"><button data-act="backup">Descargar respaldo</button><label class="btn">Restaurar respaldo<input type="file" id="restore" accept="application/json" hidden></label>${sb?'':'<button data-act="demo">Cargar datos de ejemplo</button>'}</div>
    ${sb?'<p class="small mut" style="margin:12px 0 0">Los usuarios que pueden entrar se administran en Supabase → Authentication → Users.</p>':''}</section>
+   <section class="card" style="margin-top:16px" id="papelera"><h2>Papelera</h2>${trashOK?(()=>{const L=[...DB.papelera].sort((a,b)=>(b.borrado||0)-(a.borrado||0));
+     return `<p class="mut" style="margin:0 0 10px">Lo que se elimina queda aquí ${TRASH_DIAS} días y se puede restaurar. Después se borra solo.</p>`+(L.length?`<div class="tw"><table><thead><tr><th>Tipo</th><th>Detalle</th><th>Eliminado</th><th></th></tr></thead><tbody>${L.map(t=>`<tr><td>${esc(TRASH_T[t.col]||t.col)}</td><td>${esc(trashDesc(t))}</td><td class="small">${esc(new Date(t.borrado).toLocaleString('es',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}${t.quien?'<br><span class="mut">'+esc(t.quien)+'</span>':''}</td><td style="white-space:nowrap;text-align:right"><button class="sm" data-act="trash-restore" data-id="${esc(t.id)}">Restaurar</button> <button class="sm" data-act="trash-del" data-id="${esc(t.id)}" title="Eliminar definitivamente">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="small mut" style="margin:0">La papelera está vacía.</p>')})():'<p class="mut" style="margin:0">La papelera no está activada en la base de datos. Ejecuta el SQL de actualización del README en Supabase.</p>'}</section>
    <section class="card" style="margin-top:16px"><h2>App en el celular</h2><div id="appInst"></div></section>`};
 V.ajustes.after=()=>{instUI();const f=$('#aj');f.onsubmit=async e=>{e.preventDefault();const g=n=>f.elements[n].value.trim();
     const cat=g('catalogo').split('\n').map(l=>l.split('|')).filter(x=>x[0].trim()).map(x=>[x[0].trim(),num(x[1])]);
@@ -879,6 +896,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
     case 'pago':if(e.target.closest('[data-act=recibo]'))return;pagoDialog(DB.pagos.find(g=>g.id===id));break;
     case 'recibo':e.stopPropagation();printRecibo(id);break;
     case 'presu':printPresupuesto(id);break;
+    case 'trash-restore':{const t=DB.papelera.find(x=>x.id===id);if(!t)break;if(t.col==='pacientes'||!t.obj?.pacienteId||PAC(t.obj.pacienteId)||confirm('El paciente de este registro también está en la papelera. Restaura primero al paciente para que el registro quede vinculado. ¿Restaurar igual?')){await guard(()=>trashRestore(id),(TRASH_T[t.col]||'Registro')+' restaurado');render()}break}
+    case 'trash-del':if(confirm('¿Eliminar definitivamente? Esto ya no se podrá recuperar.')){await guard(()=>rawDel('papelera',id),'Eliminado definitivamente');render()}break;
     case 'trat-del':if(confirm('¿Eliminar este tratamiento?')){await guard(()=>del('tratamientos',id),'Tratamiento eliminado');render()}break;
     case 'ptab':ptab=b.dataset.t;render();break;
     case 'odotool':odoTool=b.dataset.s;for(const x of $$('[data-act=odotool]'))x.setAttribute('aria-pressed',x===b);break;
@@ -916,9 +935,9 @@ $('#logout').onclick=async()=>{if(sb)await sb.auth.signOut();else location.reloa
 let started=false;
 async function start(user){me=user;$('#login').hidden=true;$('#app').hidden=false;$('#whoMail').textContent=user?.email||'';if(started)return;started=true;
   try{await loadAll()}catch(e){$('#view').innerHTML=`<div class="card empty">No se pudieron cargar los datos (${esc(e?.message||e)}). Revisa la conexión y recarga la página.</div>`;started=false;return}
-  applyBrand();render();
-  if(sb){const t={};live=sb.channel('dental');for(const c of COLS)live.on('postgres_changes',{event:'*',schema:'public',table:c},()=>{clearTimeout(t[c]);t[c]=setTimeout(async()=>{try{await loadCol(c);if(c==='ajustes')applyBrand();refresh()}catch{}},250)});live.subscribe()}}
-function stop(){me=null;started=false;if(live){sb.removeChannel(live);live=null}for(const c of COLS)DB[c]=[];showLogin('entrar')}
+  applyBrand();render();trashPurge();
+  if(sb){const t={};live=sb.channel('dental');for(const c of [...COLS,...(trashOK?['papelera']:[])])live.on('postgres_changes',{event:'*',schema:'public',table:c},()=>{clearTimeout(t[c]);t[c]=setTimeout(async()=>{try{await loadCol(c);if(c==='ajustes')applyBrand();refresh()}catch{}},250)});live.subscribe()}}
+function stop(){me=null;started=false;if(live){sb.removeChannel(live);live=null}for(const c of COLS)DB[c]=[];DB.papelera=[];showLogin('entrar')}
 addEventListener('focus',()=>{if(started&&sb&&!busy())loadAll().then(()=>refresh()).catch(()=>{})});
 
 let instEvt=null;

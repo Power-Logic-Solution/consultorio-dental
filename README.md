@@ -38,6 +38,7 @@ begin
     execute format('drop policy if exists "solo usuarios" on %I', t);
     execute format('create policy "solo usuarios" on %I for all to authenticated using (true) with check (true)', t);
     execute format('revoke all on %I from anon', t);
+    execute format('grant select, insert, update, delete on %I to authenticated', t);
     begin
       execute format('alter publication supabase_realtime add table %I', t);
     exception when duplicate_object then null;

@@ -937,7 +937,7 @@ setTimeout(async()=>{applyBrand();
       sb.auth.onAuthStateChange((ev,ses)=>setTimeout(()=>{if(ev==='PASSWORD_RECOVERY')showLogin('nueva');else if(ses?.user)start(ses.user);else if(ev==='SIGNED_OUT')stop()},0));
       const{data:{session}}=await sb.auth.getSession();if(session?.user)start(session.user);else if(!/type=recovery/.test(location.hash))showLogin('entrar')}
     catch(e){document.body.innerHTML=`<div class="loading">No se pudo conectar con la base de datos: ${esc(e?.message||e)}</div>`}}
-  else{const b=$('#banner');b.hidden=false;b.innerHTML='<b>Modo demostración:</b> los datos se guardan solo en este navegador. <button class="sm" data-act="demo">Cargar datos de ejemplo</button>';$('#logout').textContent='Recargar';await start(null)}
+  else{const b=$('#banner');b.hidden=false;b.innerHTML='<b>Modo demostración:</b> los datos se guardan solo en este navegador. <button class="sm" data-act="demo">Cargar datos de ejemplo</button>';$('#logout').textContent='Recargar';await start(null);if(!DB.pacientes.length)await demo()}
 },0);
 </script>
 </body>
